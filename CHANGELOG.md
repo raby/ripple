@@ -31,3 +31,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   Effects run their returned cleanup before each re-run and on dispose. When a computed loses its last
   observer it releases its own subscriptions (recursively) and recomputes fresh on a later read, so
   disposed graphs are collectable.
+- Microtask batching + batch/untrack + cycle detection + error isolation (slice C6): effect side effects
+  flush on a microtask, so multiple writes in a tick auto-coalesce into a single re-run (reads stay
+  synchronous and glitch-free). The initial effect run stays synchronous. `batch(fn)` coalesces writes and
+  flushes effects once, synchronously, at the end of the outermost batch; `untrack(fn)` reads without
+  subscribing. Cycle detection throws on a self- or mutually-recursive computed, and a runaway effect
+  flush is capped rather than hanging. Effects are isolated: one that throws does not stop the others, and
+  the first error is re-thrown once the flush settles.

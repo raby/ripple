@@ -1,10 +1,11 @@
 // @raby/ripple — tiny, zero-dependency fine-grained reactivity.
 //
-// The public API surface + types are fixed (locked in C1). Implementations land slice by slice:
+// The public API surface + types are fixed (locked in C1). All primitives are implemented:
 // signal + effect (C2), computed (C3), glitch-free three-state propagation with an equality
-// short-circuit (C4), and dynamic dependencies + effect cleanup callbacks + leak-free teardown
-// (C5) are in. Still to come (C6): microtask batching, and the batch/untrack + cycle-detection
-// stubs, which currently throw with their slice number.
+// short-circuit (C4), dynamic dependencies + effect cleanup callbacks + leak-free teardown (C5),
+// and microtask batching + batch/untrack + cycle detection + effect error isolation (C6). Reads
+// (signal/computed) are always synchronous and glitch-free; effect side effects are auto-batched to a
+// microtask, and a throwing effect is isolated (the first error is re-thrown once the flush settles).
 
 /** Options shared by {@link signal} and {@link computed}. */
 export interface SignalOptions<T> {
@@ -30,20 +31,21 @@ export interface WriteSignal<T> {
 export type Disposer = () => void
 
 // --- internal reactive graph (three-state push-pull) -------------------------
-// Each reactive node is CLEAN, CHECK (a transitive source may have changed) or DIRTY (a
-// direct source changed). A write marks its direct observers DIRTY and, as each node first
-// leaves CLEAN, pushes CHECK downstream; effects that leave CLEAN are queued. Reading a
-// computed (or flushing an effect) resolves it lazily: a DIRTY node recomputes; a CHECK node
-// checks its sources and recomputes only if one actually changed. On recompute, a node whose
-// value is unchanged (by `equals`) leaves its observers as CHECK, so they resolve back to
-// CLEAN without re-running — that equality short-circuit is what makes propagation glitch-free
-// and exactly-once. (Stale-source cleanup + cleanup callbacks are C5; microtask batching and
-// cycle detection are C6.)
+// Each reactive node is CLEAN, CHECK (a transitive source may have changed) or DIRTY (a direct
+// source changed). A write marks its direct observers DIRTY and, as each node first leaves CLEAN,
+// pushes CHECK downstream (computeds) or queues it (effects). Reading a computed resolves it
+// lazily and synchronously; effects are flushed on a microtask (or synchronously at the end of a
+// batch()). A computed that recomputes to an unchanged value leaves its observers as CHECK, so
+// they resolve back to CLEAN without re-running — the equality short-circuit that makes
+// propagation glitch-free and exactly-once.
 
 const CLEAN = 0
 const CHECK = 1
 const DIRTY = 2
 type State = typeof CLEAN | typeof CHECK | typeof DIRTY
+
+// A runaway flush (mutually-triggering effects) is capped rather than hanging.
+const CYCLE_LIMIT = 10_000
 
 interface SignalNode {
   kind: 'signal'
@@ -55,6 +57,7 @@ interface ComputedNode {
   observers: Set<Observer>
   sources: Set<Subject>
   state: State
+  running: boolean
   update: () => void
 }
 
@@ -72,6 +75,8 @@ type Observer = ComputedNode | EffectNode
 let activeObserver: Observer | null = null
 let pending = new Set<EffectNode>()
 let flushing = false
+let batchDepth = 0
+let scheduled = false
 
 /** Link the running observer to a subject it just read (both directions). */
 function track(subject: Subject): void {
@@ -83,9 +88,9 @@ function track(subject: Subject): void {
 }
 
 /**
- * Raise an observer to `state`. On its first move off CLEAN it pushes CHECK to its own
- * observers (computed) or queues itself (effect); a later CHECK→DIRTY does not re-propagate,
- * since CHECK already reached downstream.
+ * Raise an observer to `state`. On its first move off CLEAN it pushes CHECK to its own observers
+ * (computed) or queues itself (effect); a later CHECK→DIRTY does not re-propagate, since CHECK
+ * already reached downstream.
  */
 function notify(node: Observer, state: State): void {
   if (node.state >= state) return
@@ -121,21 +126,52 @@ function updateIfNecessary(node: Observer): void {
   node.state = CLEAN
 }
 
-/** Run queued effects (and any queued by their re-runs) synchronously. Microtask batching is C6. */
+/** Run queued effects (and any queued by their re-runs). Synchronous; scheduled on a microtask.
+ *  Effects are isolated: one that throws does not stop the others; the first error is re-thrown after
+ *  the flush settles (so it surfaces to the batch caller, or as an unhandled rejection on the microtask). */
 function flush(): void {
   if (flushing) return
   flushing = true
+  let generations = 0
+  let error: unknown
+  let hasError = false
   try {
     while (pending.size > 0) {
+      if (++generations > CYCLE_LIMIT) {
+        pending = new Set()
+        throw new Error('ripple: cycle detected — effects did not settle')
+      }
       const running = pending
       pending = new Set()
       for (const node of running) {
-        if (!node.disposed) updateIfNecessary(node)
+        if (node.disposed) continue
+        try {
+          updateIfNecessary(node)
+        } catch (err) {
+          node.state = CLEAN // reset the throwing effect so it can re-run later, not wedge DIRTY
+          if (!hasError) {
+            hasError = true
+            error = err
+          }
+        }
       }
     }
   } finally {
     flushing = false
   }
+  if (hasError) throw error
+}
+
+function runScheduledFlush(): void {
+  scheduled = false
+  flush()
+}
+
+/** Queue a microtask flush, unless we are inside a batch (which flushes at its end) or one is pending. */
+function scheduleFlush(): void {
+  if (scheduled || batchDepth > 0) return
+  scheduled = true
+  void Promise.resolve().then(runScheduledFlush)
 }
 
 /** An unobserved computed drops its own subscriptions (leak-free) and is marked DIRTY so a later
@@ -189,7 +225,7 @@ export function signal<T>(initial: T, options?: SignalOptions<T>): WriteSignal<T
     if (equals(value, next)) return
     value = next
     for (const observer of node.observers) notify(observer, DIRTY)
-    flush()
+    scheduleFlush()
   }
   return accessor as WriteSignal<T>
 }
@@ -204,17 +240,24 @@ export function computed<T>(compute: () => T, options?: SignalOptions<T>): ReadS
     observers: new Set(),
     sources: new Set(),
     state: DIRTY,
+    running: false,
     update: () => {
-      runTracked(node, () => {
-        const next = compute()
-        if (!hasValue || !equals(value, next)) {
-          value = next
-          hasValue = true
-          // Value changed → observers waiting on us (CHECK) must actually recompute.
-          for (const observer of node.observers) observer.state = DIRTY
-        }
-        // Unchanged → observers stay CHECK and resolve back to CLEAN without re-running.
-      })
+      if (node.running) throw new Error('ripple: cycle detected — a computed depends on itself')
+      node.running = true
+      try {
+        runTracked(node, () => {
+          const next = compute()
+          if (!hasValue || !equals(value, next)) {
+            value = next
+            hasValue = true
+            // Value changed → observers waiting on us (CHECK) must actually recompute.
+            for (const observer of node.observers) observer.state = DIRTY
+          }
+          // Unchanged → observers stay CHECK and resolve back to CLEAN without re-running.
+        })
+      } finally {
+        node.running = false
+      }
     },
   }
 
@@ -252,7 +295,7 @@ export function effect(run: () => void | Disposer): Disposer {
       })
     },
   }
-  updateIfNecessary(node) // initial run (starts DIRTY): tracks its dependencies
+  updateIfNecessary(node) // initial run is synchronous; re-runs are microtask-batched
   return () => {
     if (node.disposed) return
     node.disposed = true
@@ -263,14 +306,27 @@ export function effect(run: () => void | Disposer): Disposer {
   }
 }
 
-/** Coalesce multiple writes into a single propagation. */
+/**
+ * Coalesce writes: run `fn`, then flush effects once, synchronously, at the end of the outermost
+ * batch (instead of on the microtask). Reads inside stay current. Returns `fn`'s result.
+ */
 export function batch<T>(fn: () => T): T {
-  void fn
-  throw new Error('ripple: batch() is not implemented yet (slice C6)')
+  batchDepth++
+  try {
+    return fn()
+  } finally {
+    batchDepth--
+    if (batchDepth === 0) flush()
+  }
 }
 
-/** Read reactive values without subscribing the current observer. */
+/** Read reactive values inside `fn` without subscribing the current observer to them. */
 export function untrack<T>(fn: () => T): T {
-  void fn
-  throw new Error('ripple: untrack() is not implemented yet (slice C6)')
+  const previous = activeObserver
+  activeObserver = null
+  try {
+    return fn()
+  } finally {
+    activeObserver = previous
+  }
 }

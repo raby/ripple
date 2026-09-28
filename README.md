@@ -22,13 +22,13 @@ import { signal, computed, effect, batch } from '@raby/ripple'
 const count = signal(0)
 const doubled = computed(() => count() * 2) // lazy + cached; tracks count automatically
 
-const stop = effect(() => console.log('doubled is', doubled())) // logs "doubled is 0"
+const stop = effect(() => console.log('doubled is', doubled())) // logs "doubled is 0" (initial run is sync)
 
-count(5)          // effect re-runs → logs "doubled is 10"
-batch(() => {     // one propagation for many writes
+count(5)          // schedules a re-run on the microtask → soon logs "doubled is 10"
+batch(() => {     // coalesce writes; effects flush once, synchronously, at the batch end
   count(1)
   count(2)
-})                // effect re-runs once → logs "doubled is 4"
+})                // logs "doubled is 4"
 
 stop()            // dispose the effect
 ```

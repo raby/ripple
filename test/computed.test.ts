@@ -1,8 +1,11 @@
 import { describe, it, expect, vi } from 'vitest'
 import { signal, computed, effect } from '../src/index'
 
+const tick = (): Promise<void> => Promise.resolve()
+
 // C3: lazy, cached, self-tracking derived values. (Exactly-once / no over-run when a
 // computed's value is unchanged is C4; here we assert correct values + laziness + caching.)
+// Computed reads are synchronous; only effect side effects are batched to a microtask.
 
 describe('computed (C3)', () => {
   it('derives from a signal', () => {
@@ -50,7 +53,7 @@ describe('computed (C3)', () => {
     expect(spy).toHaveBeenCalledTimes(2)
   })
 
-  it('drives an effect: the effect re-runs and sees the new derived value', () => {
+  it('drives an effect: the effect re-runs and sees the new derived value', async () => {
     const a = signal(1)
     const c = computed(() => a() * 10)
     const seen: number[] = []
@@ -59,6 +62,7 @@ describe('computed (C3)', () => {
     })
     expect(seen).toEqual([10])
     a(2)
+    await tick()
     expect(seen).toEqual([10, 20])
   })
 
