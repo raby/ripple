@@ -12,7 +12,6 @@ describe('@raby/ripple — public API surface (C1 scaffold)', () => {
   })
 
   it('unimplemented primitives still throw (until their slice)', () => {
-    expect(() => ripple.computed(() => 1)).toThrow(/not implemented/)
     expect(() => ripple.batch(() => 1)).toThrow(/not implemented/)
     expect(() => ripple.untrack(() => 1)).toThrow(/not implemented/)
   })

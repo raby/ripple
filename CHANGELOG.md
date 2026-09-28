@@ -14,3 +14,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   active-observer pointer, an `Object.is` (or custom `equals`) write short-circuit, synchronous re-run of
   dependent effects, and a disposer that detaches an effect. Microtask batching (C6), `computed` (C3),
   glitch-free propagation (C4) and stale-dependency + cleanup handling (C5) follow.
+- `computed` (slice C3): lazy, cached, self-tracking derived values. The internal graph was generalised
+  to a shared subject/observer model (a computed is both), with push-the-dirt / pull-the-value
+  propagation — a write flags transitive computeds dirty and re-runs the affected effects, and a dirty
+  computed recomputes on read. Correct for chains and diamonds; exactly-once with an equality
+  short-circuit follows in C4.

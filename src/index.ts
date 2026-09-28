@@ -1,9 +1,10 @@
 // @raby/ripple — tiny, zero-dependency fine-grained reactivity.
 //
 // The public API surface + types are fixed (locked in C1). Implementations land slice by
-// slice: signal + effect here (C2); computed (C3); glitch-free three-state propagation
-// (C4); stale-dependency + cleanup handling (C5); microtask batching, batch/untrack and
-// cycle detection (C6). Primitives not yet implemented throw with their slice number.
+// slice: signal + effect (C2) and computed (C3) are in; still to come are glitch-free
+// three-state propagation with an equality short-circuit (C4), stale-dependency + cleanup
+// handling (C5), and microtask batching + batch/untrack + cycle detection (C6). batch and
+// untrack remain stubs that throw with their slice number.
 
 /** Options shared by {@link signal} and {@link computed}. */
 export interface SignalOptions<T> {
@@ -29,50 +30,117 @@ export interface WriteSignal<T> {
 export type Disposer = () => void
 
 // --- internal reactive graph -------------------------------------------------
-// C2: signals + effects only (computed arrives in C3). An effect subscribes to the
-// signals it reads (via the active-observer pointer set during its run); a signal
-// write re-runs its subscribers synchronously. Microtask batching lands in C6, and
-// stale-dependency cleanup + effect cleanup callbacks in C5.
+// A Subject has observers that depend on it (signals and computeds). An Observer has
+// sources it depends on and is notified when one changes (effects and computeds). A
+// computed is both. Propagation is push-the-dirt / pull-the-value: a write flags the
+// transitive computeds dirty and gathers the affected effects, then runs them; a dirty
+// computed recomputes lazily when read. (Exactly-once with an equality short-circuit is
+// C4; stale-source cleanup + cleanup callbacks are C5; microtask batching + cycle
+// detection are C6.)
 
-interface ReactiveEffect {
-  execute: () => void
-  /** The observer-sets this effect is registered in, so dispose() can detach it. */
-  sources: Set<Set<ReactiveEffect>>
-  disposed: boolean
+interface Subject {
+  kind: 'signal' | 'computed'
+  observers: Set<Observer>
 }
 
-let activeEffect: ReactiveEffect | null = null
+interface EffectNode {
+  kind: 'effect'
+  sources: Set<Subject>
+  disposed: boolean
+  runEffect: () => void
+}
+
+interface ComputedNode extends Subject {
+  kind: 'computed'
+  sources: Set<Subject>
+  dirty: boolean
+  update: () => void
+}
+
+type Observer = EffectNode | ComputedNode
+
+let activeObserver: Observer | null = null
+
+/** Link the running observer to a subject it just read (both directions). */
+function track(subject: Subject): void {
+  const observer = activeObserver
+  if (observer) {
+    subject.observers.add(observer)
+    observer.sources.add(subject)
+  }
+}
+
+/** Push dirtiness through the graph: flag transitive computeds dirty, gather the effects to run. */
+function markStale(subject: Subject, effects: Set<EffectNode>): void {
+  for (const observer of subject.observers) {
+    if (observer.kind === 'computed') {
+      if (!observer.dirty) {
+        observer.dirty = true
+        markStale(observer, effects)
+      }
+    } else {
+      effects.add(observer)
+    }
+  }
+}
+
+function propagate(subject: Subject): void {
+  const effects = new Set<EffectNode>()
+  markStale(subject, effects)
+  for (const effectNode of effects) effectNode.runEffect() // no-op if disposed
+}
 
 /** Create a writable signal. */
 export function signal<T>(initial: T, options?: SignalOptions<T>): WriteSignal<T> {
   const equals = options?.equals ?? Object.is
   let value = initial
-  const observers = new Set<ReactiveEffect>()
+  const node: Subject = { kind: 'signal', observers: new Set() }
 
   const accessor = (...args: [] | [T]): T | void => {
     if (args.length === 0) {
-      if (activeEffect && !activeEffect.disposed) {
-        observers.add(activeEffect)
-        activeEffect.sources.add(observers)
-      }
+      track(node)
       return value
     }
     const next = args[0]
     if (equals(value, next)) return
     value = next
-    // Snapshot: an observer re-running re-subscribes to this same set, so iterate a copy.
-    for (const observer of [...observers]) {
-      if (!observer.disposed) observer.execute()
-    }
+    propagate(node)
   }
   return accessor as WriteSignal<T>
 }
 
 /** Create a lazy, cached, derived value that tracks its own dependencies. */
 export function computed<T>(compute: () => T, options?: SignalOptions<T>): ReadSignal<T> {
-  void compute
-  void options
-  throw new Error('ripple: computed() is not implemented yet (slice C3)')
+  const equals = options?.equals ?? Object.is
+  let value!: T
+  let hasValue = false
+  const node: ComputedNode = {
+    kind: 'computed',
+    observers: new Set(),
+    sources: new Set(),
+    dirty: true,
+    update: () => {
+      node.dirty = false
+      const previous = activeObserver
+      activeObserver = node
+      try {
+        const next = compute()
+        // Cache with equality; C4 will use this to skip re-running observers on an unchanged result.
+        if (!hasValue || !equals(value, next)) {
+          value = next
+          hasValue = true
+        }
+      } finally {
+        activeObserver = previous
+      }
+    },
+  }
+
+  return (): T => {
+    if (node.dirty) node.update() // lazy: compute only on demand, and only when a source changed
+    track(node)
+    return value
+  }
 }
 
 /**
@@ -80,28 +148,29 @@ export function computed<T>(compute: () => T, options?: SignalOptions<T>): ReadS
  * The effect may return a cleanup function, run before each re-run and on dispose.
  */
 export function effect(run: () => void | Disposer): Disposer {
-  const self: ReactiveEffect = {
+  const node: EffectNode = {
+    kind: 'effect',
     sources: new Set(),
     disposed: false,
-    execute: () => {
-      if (self.disposed) return
-      const previous = activeEffect
-      activeEffect = self
+    runEffect: () => {
+      if (node.disposed) return
+      const previous = activeObserver
+      activeObserver = node
       try {
         // C5 will clear stale sources before re-tracking and invoke a returned cleanup;
-        // C2 relies on Set-dedup subscriptions, correct for static dependencies.
+        // for now Set-dedup subscriptions are correct for static dependencies.
         run()
       } finally {
-        activeEffect = previous
+        activeObserver = previous
       }
     },
   }
-  self.execute() // initial run: tracks the signals it reads
+  node.runEffect() // initial run: tracks its dependencies
   return () => {
-    if (self.disposed) return
-    self.disposed = true
-    for (const observers of self.sources) observers.delete(self)
-    self.sources.clear()
+    if (node.disposed) return
+    node.disposed = true
+    for (const subject of node.sources) subject.observers.delete(node)
+    node.sources.clear()
   }
 }
 
