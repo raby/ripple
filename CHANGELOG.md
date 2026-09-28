@@ -19,3 +19,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   propagation — a write flags transitive computeds dirty and re-runs the affected effects, and a dirty
   computed recomputes on read. Correct for chains and diamonds; exactly-once with an equality
   short-circuit follows in C4.
+- Glitch-free propagation (slice C4): replaced the dirty-boolean model with three-state
+  (clean/check/dirty) push-pull marking plus an equality short-circuit. A write marks direct observers
+  dirty and pushes "check" downstream; reads resolve lazily, and a computed that recomputes to an
+  unchanged value leaves its observers untouched. Effects now run at most once per change, and only when
+  a value they depend on actually changed (the C3 over-runs are gone); diamonds are never seen
+  half-updated. Effects flush synchronously via a queue for now (microtask batching is C6).
