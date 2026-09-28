@@ -1,10 +1,10 @@
 // @raby/ripple — tiny, zero-dependency fine-grained reactivity.
 //
-// The public API surface + types are fixed (locked in C1). Implementations land slice by
-// slice: signal + effect (C2), computed (C3), and glitch-free three-state propagation with
-// an equality short-circuit (C4) are in; still to come are stale-dependency + cleanup
-// handling (C5) and microtask batching + batch/untrack + cycle detection (C6). batch and
-// untrack remain stubs that throw with their slice number.
+// The public API surface + types are fixed (locked in C1). Implementations land slice by slice:
+// signal + effect (C2), computed (C3), glitch-free three-state propagation with an equality
+// short-circuit (C4), and dynamic dependencies + effect cleanup callbacks + leak-free teardown
+// (C5) are in. Still to come (C6): microtask batching, and the batch/untrack + cycle-detection
+// stubs, which currently throw with their slice number.
 
 /** Options shared by {@link signal} and {@link computed}. */
 export interface SignalOptions<T> {
@@ -138,6 +138,42 @@ function flush(): void {
   }
 }
 
+/** An unobserved computed drops its own subscriptions (leak-free) and is marked DIRTY so a later
+ *  read recomputes and re-tracks. */
+function release(node: ComputedNode): void {
+  for (const source of node.sources) {
+    source.observers.delete(node)
+    if (source.kind === 'computed' && source.observers.size === 0) release(source)
+  }
+  node.sources.clear()
+  node.state = DIRTY
+}
+
+/** Unsubscribe an observer from the sources it no longer reads (kept deps are left untouched, so
+ *  shared computeds are never needlessly released or recomputed). */
+function unsubscribeStale(node: Observer, prevSources: Set<Subject>): void {
+  for (const source of prevSources) {
+    if (!node.sources.has(source)) {
+      source.observers.delete(node)
+      if (source.kind === 'computed' && source.observers.size === 0) release(source)
+    }
+  }
+}
+
+/** Run `body` as `node`, tracking a fresh dependency set, then drop the deps it stopped reading. */
+function runTracked(node: Observer, body: () => void): void {
+  const prevObserver = activeObserver
+  const prevSources = node.sources
+  node.sources = new Set<Subject>()
+  activeObserver = node
+  try {
+    body()
+  } finally {
+    activeObserver = prevObserver
+    unsubscribeStale(node, prevSources)
+  }
+}
+
 /** Create a writable signal. */
 export function signal<T>(initial: T, options?: SignalOptions<T>): WriteSignal<T> {
   const equals = options?.equals ?? Object.is
@@ -169,9 +205,7 @@ export function computed<T>(compute: () => T, options?: SignalOptions<T>): ReadS
     sources: new Set(),
     state: DIRTY,
     update: () => {
-      const previous = activeObserver
-      activeObserver = node
-      try {
+      runTracked(node, () => {
         const next = compute()
         if (!hasValue || !equals(value, next)) {
           value = next
@@ -180,9 +214,7 @@ export function computed<T>(compute: () => T, options?: SignalOptions<T>): ReadS
           for (const observer of node.observers) observer.state = DIRTY
         }
         // Unchanged → observers stay CHECK and resolve back to CLEAN without re-running.
-      } finally {
-        activeObserver = previous
-      }
+      })
     },
   }
 
@@ -198,6 +230,14 @@ export function computed<T>(compute: () => T, options?: SignalOptions<T>): ReadS
  * The effect may return a cleanup function, run before each re-run and on dispose.
  */
 export function effect(run: () => void | Disposer): Disposer {
+  let cleanup: Disposer | undefined
+  const runCleanup = (): void => {
+    if (cleanup) {
+      const fn = cleanup
+      cleanup = undefined
+      fn()
+    }
+  }
   const node: EffectNode = {
     kind: 'effect',
     sources: new Set(),
@@ -205,22 +245,21 @@ export function effect(run: () => void | Disposer): Disposer {
     disposed: false,
     update: () => {
       if (node.disposed) return
-      const previous = activeObserver
-      activeObserver = node
-      try {
-        // C5 will clear stale sources before re-tracking and invoke a returned cleanup.
-        run()
-      } finally {
-        activeObserver = previous
-      }
+      runCleanup() // run the previous run's cleanup before re-running
+      runTracked(node, () => {
+        const result = run()
+        cleanup = typeof result === 'function' ? result : undefined
+      })
     },
   }
   updateIfNecessary(node) // initial run (starts DIRTY): tracks its dependencies
   return () => {
     if (node.disposed) return
     node.disposed = true
-    for (const source of node.sources) source.observers.delete(node)
-    node.sources.clear()
+    runCleanup()
+    const prevSources = node.sources
+    node.sources = new Set<Subject>()
+    unsubscribeStale(node, prevSources) // detach from all sources + release now-unobserved computeds
   }
 }
 

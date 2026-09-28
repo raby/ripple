@@ -25,3 +25,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   unchanged value leaves its observers untouched. Effects now run at most once per change, and only when
   a value they depend on actually changed (the C3 over-runs are gone); diamonds are never seen
   half-updated. Effects flush synchronously via a queue for now (microtask batching is C6).
+- Dynamic dependencies, cleanup + leak-free teardown (slice C5): observers track a fresh source set each
+  run and unsubscribe only the dependencies they stopped reading — kept deps are never touched, so shared
+  computeds are neither needlessly released nor recomputed, and conditional reads no longer over-fire.
+  Effects run their returned cleanup before each re-run and on dispose. When a computed loses its last
+  observer it releases its own subscriptions (recursively) and recomputes fresh on a later read, so
+  disposed graphs are collectable.
