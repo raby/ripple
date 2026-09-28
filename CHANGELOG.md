@@ -38,3 +38,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   subscribing. Cycle detection throws on a self- or mutually-recursive computed, and a runaway effect
   flush is capped rather than hanging. Effects are isolated: one that throws does not stop the others, and
   the first error is re-thrown once the flush settles.
+- Rigour: a differential property test (slice C7). ripple's lazy, cached, glitch-free propagation is
+  asserted equal to a brute-force recompute-everything oracle over 250 random dependency graphs (mixed
+  signals + computeds, random shapes and operators) evolving through 50 random writes each — ~12,500 graph
+  states, seeded for reproducibility. The reactive counterpart of motes' oracle test: correctness is
+  pinned, not spot-checked. (Glitch, dynamic-dependency, disposal and cycle behaviours have focused tests
+  from C4–C6.)
