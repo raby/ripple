@@ -1,0 +1,63 @@
+{
+  "name": "@raby/ripple",
+  "version": "0.1.0",
+  "description": "Tiny, zero-dependency fine-grained reactivity — signals, computeds and effects with glitch-free propagation.",
+  "type": "module",
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "keywords": [
+    "signals",
+    "reactivity",
+    "reactive",
+    "fine-grained",
+    "computed",
+    "effect",
+    "state"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/raby/ripple.git"
+  },
+  "homepage": "https://github.com/raby/ripple#readme",
+  "bugs": "https://github.com/raby/ripple/issues",
+  "license": "MIT",
+  "author": "Raby Whyte",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "bench": "vitest bench --run",
+    "lint": "eslint .",
+    "prepare": "tsup",
+    "prepublishOnly": "npm run lint && npm run typecheck && npm run test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.11.0",
+    "tsup": "^8.5.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.70.1",
+    "vitest": "^5.0.2"
+  }
+}
