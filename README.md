@@ -53,6 +53,25 @@ small, dependency-free primitive you can drop into anything. Correctness is the 
 **glitch-free** (a diamond `D = B(a) + C(a)` recomputes once, never on half-updated state) and proven by a
 differential test against a brute-force "recompute everything" oracle.
 
+## Performance
+
+Measured with `npm run bench` (a self-contained harness; figures from an Apple Silicon Mac):
+
+| Operation | Cost |
+|---|---|
+| signal write (no observers) | ~4 ns (≈260M ops/s) |
+| cached computed read | ~6 ns (≈165M ops/s) |
+| signal write + computed recompute | ~70 ns |
+| deep chain (100 levels): write root + read leaf | ~9.5 µs (~95 ns/level) |
+| wide fan (100 computeds): write + effect, batched | ~13 µs |
+
+Reads are the fast path: a cached derived value is **O(1)** (~6 ns) no matter how large the graph, so
+reactivity pays off when derived state is read more often than its sources change, or when a computation
+is expensive (a cached read beat recomputing a trivial 20-term aggregate by ~3× here — the margin grows
+with the work saved). Propagation is linear in the *affected* subgraph. It is correctness-first, not
+micro-optimised — each recompute re-tracks its dependencies through a fresh set, where a linked-list
+scheme would shave the constant; honest numbers over an inflated headline.
+
 ## Licence
 
 [MIT](LICENSE) © Raby Whyte

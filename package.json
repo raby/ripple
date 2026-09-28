@@ -47,7 +47,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "bench": "vitest bench --run",
+    "bench": "npm run build && node bench/bench.mjs",
     "lint": "eslint .",
     "prepare": "tsup",
     "prepublishOnly": "npm run lint && npm run typecheck && npm run test"

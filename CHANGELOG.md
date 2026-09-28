@@ -44,3 +44,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   states, seeded for reproducibility. The reactive counterpart of motes' oracle test: correctness is
   pinned, not spot-checked. (Glitch, dynamic-dependency, disposal and cycle behaviours have focused tests
   from C4–C6.)
+- Benchmark (slice C8): a self-contained `performance.now()` harness (`bench/bench.mjs`; `npm run bench`
+  builds first). Honest as-measured figures now in the README — signal write ~4 ns (~260M ops/s), cached
+  computed read ~6 ns (~165M ops/s), propagation linear in the affected subgraph (~95 ns/level on a
+  100-deep chain). Reads are O(1); the caching win over recompute grows with the work saved (~3× for a
+  trivial 20-term aggregate). Correctness-first, not micro-optimised; no inflated claims.

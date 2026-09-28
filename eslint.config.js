@@ -4,7 +4,7 @@ import tseslint from 'typescript-eslint'
 // Type-aware linting: catches floating/misused promises and unsafe types in the reactivity core
 // (microtask scheduling, effect cleanup) that syntax-only linting cannot.
 export default tseslint.config(
-  { ignores: ['dist/', 'coverage/'] },
+  { ignores: ['dist/', 'coverage/', 'bench/'] },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   {
