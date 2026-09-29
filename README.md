@@ -4,10 +4,6 @@
 with automatic dependency tracking and **glitch-free** propagation. The reactive core, nothing more:
 no framework, no JSX. Framework-agnostic, ships as ESM with types.
 
-> **Status: in development.** The public API and types are fixed (below); the implementation is landing
-> slice by slice. See the design in the [portfolio design doc](https://github.com/raby/new-website)
-> (`docs/SIGNALS_UI_DESIGN.md`).
-
 ## Install
 
 ```sh
