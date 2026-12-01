@@ -16,5 +16,5 @@ export default tseslint.config(
     },
   },
   // Plain-JS config files (this one, etc.) have no type info — turn off type-aware rules for them.
-  { files: ['**/*.js'], ...tseslint.configs.disableTypeChecked },
+  { files: ['**/*.{js,mjs}'], ...tseslint.configs.disableTypeChecked },
 )

@@ -10,8 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        # 18 is the floor package.json's engines promises; 22 and 24 are the supported LTS lines.
-        node: [18, 22, 24]
+        # The supported LTS lines. The dev toolchain (Vitest's bundler) no longer starts on Node 18;
+        # the `floor` job below proves the built package still runs there.
+        node: [22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,3 +24,20 @@ jobs:
       - run: npm run typecheck
       - run: npm run test
       - run: npm run build
+
+  # package.json's engines promise Node 18 or later. Build on a current Node (the toolchain needs
+  # it), then switch to 18 and run the built package through a smoke test of the public API.
+  floor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+      - run: node scripts/smoke-floor.mjs
