@@ -1,5 +1,7 @@
 # ripple
 
+[![CI](https://github.com/raby/ripple/actions/workflows/ci.yml/badge.svg)](https://github.com/raby/ripple/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@raby/ripple)](https://www.npmjs.com/package/@raby/ripple)
+
 **Tiny, zero-dependency fine-grained reactivity for TypeScript** — `signal`, `computed` and `effect`
 with automatic dependency tracking and **glitch-free** propagation. The reactive core, nothing more:
 no framework, no JSX. Framework-agnostic, ships as ESM with types.
@@ -67,6 +69,18 @@ is expensive (a cached read beat recomputing a trivial 20-term aggregate by ~3×
 with the work saved). Propagation is linear in the *affected* subgraph. It is correctness-first, not
 micro-optimised — each recompute re-tracks its dependencies through a fresh set, where a linked-list
 scheme would shave the constant; honest numbers over an inflated headline.
+
+## Releasing
+
+Pushing a version tag publishes to npm from CI ([`release.yml`](.github/workflows/release.yml)): it
+checks the tag matches `package.json`'s version and that `CHANGELOG.md` has an entry for it, runs the
+`prepublishOnly` checks, publishes with provenance, and creates a GitHub Release from the CHANGELOG
+entry. npm trusts the workflow directly (trusted publishing), so no npm token is stored: the one-time
+setup is on npmjs.com, under `@raby/ripple` → Settings → Trusted publisher → GitHub Actions (user `raby`,
+repository `ripple`, workflow `release.yml`).
+
+Each release: bump the version in `package.json`, move `CHANGELOG.md`'s **Unreleased** entries into a
+dated section, commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
 ## Licence
 
