@@ -98,3 +98,24 @@ describe('error isolation (C6)', () => {
     expect(ran).toEqual(['before', 'after']) // the other two effects still ran
   })
 })
+
+describe('debug names in cycle errors (R4)', () => {
+  it('names the computeds in a loop', () => {
+    const a = computed((): number => b() + 1, { name: 'a' })
+    const b = computed((): number => a() + 1, { name: 'b' })
+    expect(() => a()).toThrow('a computed depends on itself: a → b → a')
+  })
+
+  it('marks an unnamed computed in the loop', () => {
+    const c = computed((): number => c() + 1)
+    expect(() => c()).toThrow('(unnamed) → (unnamed)')
+  })
+
+  it('names the effects still re-running when effects do not settle', () => {
+    const a = signal(0)
+    const b = signal(0)
+    effect(() => b(a() + 1), { name: 'ping' })
+    effect(() => a(b() + 1), { name: 'pong' })
+    expect(() => batch(() => a(1))).toThrow(/effects did not settle \(still re-running: (ping|pong)/)
+  })
+})

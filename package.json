@@ -1,6 +1,6 @@
 {
   "name": "@raby/ripple",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Tiny, zero-dependency fine-grained reactivity — signals, computeds and effects with glitch-free propagation.",
   "type": "module",
   "main": "dist/index.js",
@@ -48,12 +48,14 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "bench": "npm run build && node bench/bench.mjs",
+    "size": "npm run build && node scripts/size.mjs",
     "lint": "eslint .",
     "prepare": "tsup",
     "prepublishOnly": "npm run lint && npm run typecheck && npm run test"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "esbuild": "^0.27.7",
     "eslint": "^10.11.0",
     "tsup": "^8.5.1",
     "typescript": "^6.0.3",

@@ -3,6 +3,23 @@
 All notable changes to this project are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [SemVer](https://semver.org/).
 
+## [0.2.0] - 2026-12-02
+
+### Added
+- `scope(fn)`: runs `fn` and owns every effect and nested scope it creates; the returned disposer stops
+  them all, newest first. If `fn` throws, what it created is disposed and the error re-thrown.
+- Debug names: `computed` and `effect` accept `{ name }`. A computed cycle error names the
+  loop (`a computed depends on itself: a → b → a`), and the "effects did not settle" error names the
+  effects still re-running.
+- A size budget in CI: the built package, minified and gzipped, must stay within 1.5 KB
+  (`npm run size`; about 1.4 KB today, up from about 1 KB for 0.1.0).
+
+### Changed
+- **Nested effects are owned by the run that created them.** An effect created inside another effect's
+  run is disposed before that effect re-runs and when it is disposed. In 0.1.0 such effects were never
+  disposed, so each parent re-run added another live copy. A pending parent now runs before its
+  children in a flush, so a child never runs for a parent run that is about to replace it.
+
 ## [0.1.0] - 2026-09-29
 
 First release — a tiny, zero-dependency fine-grained reactivity core for TypeScript, shipped as ESM
@@ -26,4 +43,5 @@ with type declarations. Built in reviewed slices (C1–C8); the commit history h
   over ~12,500 random graph states, plus focused glitch / dynamic-dependency / disposal / cycle tests.
 - A self-contained **benchmark** (`npm run bench`) with honest, as-measured figures (see the README).
 
+[0.2.0]: https://github.com/raby/ripple/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/raby/ripple/releases/tag/v0.1.0
