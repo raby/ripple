@@ -3,7 +3,7 @@
 // The dev toolchain (Vitest and its bundler) needs a newer Node, so CI builds on a current Node, then
 // runs this file on the floor. It exercises the public API the way the README's quick start does.
 import assert from 'node:assert/strict'
-import { signal, computed, effect, batch, untrack } from '../dist/index.js'
+import { signal, computed, effect, scope, batch, untrack } from '../dist/index.js'
 
 const count = signal(0)
 const doubled = computed(() => count() * 2)
@@ -29,5 +29,16 @@ stop()
 count(3)
 await Promise.resolve()
 assert.deepEqual(seen, [0, 10, 4], 'a stopped effect no longer runs')
+
+const group = []
+const stopGroup = scope(() => {
+  effect(() => {
+    group.push(count())
+  })
+})
+stopGroup()
+count(4)
+await Promise.resolve()
+assert.deepEqual(group, [3], 'disposing a scope stops the effects created in it')
 
 console.log(`ripple smoke test passed on Node ${process.versions.node}`)

@@ -4,7 +4,8 @@
 
 **Tiny, zero-dependency fine-grained reactivity for TypeScript** — `signal`, `computed` and `effect`
 with automatic dependency tracking and **glitch-free** propagation. The reactive core, nothing more:
-no framework, no JSX. Framework-agnostic, ships as ESM with types.
+no framework, no JSX. Framework-agnostic, ships as ESM with types, and weighs **about 1.4 KB**
+minified and gzipped (CI fails the build above a 1.5 KB budget; `npm run size` prints the figure).
 
 ## Install
 
@@ -35,14 +36,29 @@ stop()            // dispose the effect
 
 - `signal(initial, { equals? })` — a readable/writable reactive value. `s()` reads (and subscribes the
   current computed/effect); `s(v)` writes.
-- `computed(fn, { equals? })` — a lazy, cached, derived value that tracks its own dependencies.
-- `effect(fn)` — runs `fn`, re-running when its dependencies change; returns a disposer. `fn` may return a
-  cleanup function, run before each re-run and on dispose.
+- `computed(fn, { equals?, name? })` — a lazy, cached, derived value that tracks its own dependencies.
+- `effect(fn, { name? })` — runs `fn`, re-running when its dependencies change; returns a disposer. `fn`
+  may return a cleanup function, run before each re-run and on dispose.
+- `scope(fn)` — runs `fn` and owns every effect (and nested scope) it creates; returns one disposer that
+  stops them all, newest first.
 - `batch(fn)` — coalesce multiple writes into a single propagation.
 - `untrack(fn)` — read reactive values without subscribing.
 
 **Semantics:** effects are batched on a microtask; a value equal to its previous (via `equals`, default
-`Object.is`) does not propagate; a re-computed value that is unchanged cuts propagation there; cycles throw.
+`Object.is`) does not propagate; a re-computed value that is unchanged cuts propagation there; cycles throw,
+and the error names the loop from the `name`s given (`a computed depends on itself: total → tax → total`).
+
+**Ownership:** an effect created inside another effect's run belongs to that run. It is disposed before
+the parent re-runs and when the parent is disposed, so nested effects never pile up, and a pending parent
+runs before its children so a child never runs for a parent run that is about to replace it.
+
+```ts
+const stop = scope(() => {
+  effect(() => render(items()), { name: 'render' })
+  effect(() => save(items()), { name: 'save' })
+})
+stop() // both effects stop
+```
 
 ## Why
 

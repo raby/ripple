@@ -24,6 +24,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run test
       - run: npm run build
+      - name: Size budget (minified + gzipped)
+        run: node scripts/size.mjs
 
   # package.json's engines promise Node 18 or later. Build on a current Node (the toolchain needs
   # it), then switch to 18 and run the built package through a smoke test of the public API.

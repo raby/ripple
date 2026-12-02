@@ -5,8 +5,8 @@ import * as ripple from '../src/index'
 // Each stub throws until its slice lands; these "throws until implemented" checks
 // get replaced by real behaviour tests as C2+ implement each primitive.
 describe('@raby/ripple — public API surface', () => {
-  it('exports the five core functions', () => {
-    for (const name of ['signal', 'computed', 'effect', 'batch', 'untrack'] as const) {
+  it('exports the six core functions', () => {
+    for (const name of ['signal', 'computed', 'effect', 'scope', 'batch', 'untrack'] as const) {
       expect(typeof ripple[name], name).toBe('function')
     }
   })
