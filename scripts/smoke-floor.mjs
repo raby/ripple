@@ -4,6 +4,7 @@
 // runs this file on the floor. It exercises the public API the way the README's quick start does.
 import assert from 'node:assert/strict'
 import { signal, computed, effect, scope, batch, untrack } from '../dist/index.js'
+import { resource } from '../dist/resource.js'
 
 const count = signal(0)
 const doubled = computed(() => count() * 2)
@@ -40,5 +41,21 @@ stopGroup()
 count(4)
 await Promise.resolve()
 assert.deepEqual(group, [3], 'disposing a scope stops the effects created in it')
+
+// resource, from its own entry point, must share the core's reactive graph: an effect from the core
+// entry has to see its signals change.
+const species = signal('robin')
+const found = resource(
+  () => species(),
+  (q, abortSignal) => Promise.resolve({ q, aborted: abortSignal.aborted }),
+)
+const shown = []
+const stopShown = effect(() => {
+  shown.push(found.loading() ? 'loading' : found.value().q)
+})
+for (let i = 0; i < 10; i++) await Promise.resolve()
+assert.deepEqual(shown, ['loading', 'robin'], 'resource drives a core effect (one shared graph)')
+stopShown()
+found.dispose()
 
 console.log(`ripple smoke test passed on Node ${process.versions.node}`)

@@ -6,6 +6,7 @@
 with automatic dependency tracking and **glitch-free** propagation. The reactive core, nothing more:
 no framework, no JSX. Framework-agnostic, ships as ESM with types, and weighs **about 1.4 KB**
 minified and gzipped (CI fails the build above a 1.5 KB budget; `npm run size` prints the figure).
+Async data is an optional second entry point, `@raby/ripple/resource`, which adds about 0.3 KB.
 
 ## Install
 
@@ -59,6 +60,35 @@ const stop = scope(() => {
 })
 stop() // both effects stop
 ```
+
+## Async data: `resource`
+
+`resource(source, fetcher, { debounce?, name? })` turns a request into signals: `value()`, `loading()`
+and `error()`. It lives in its own entry point, so the core stays small for anyone who does not need it.
+
+```ts
+import { signal, effect } from '@raby/ripple'
+import { resource } from '@raby/ripple/resource'
+
+const query = signal('')
+const results = resource(
+  () => { const q = query().trim(); return q.length < 2 ? undefined : q }, // undefined: fetch nothing
+  (q, signal) => fetch(`/species?q=${encodeURIComponent(q)}`, { signal }).then((r) => r.json()),
+  { debounce: 250 },
+)
+
+effect(() => render(results.value(), results.loading(), results.error()))
+```
+
+- **Only `source` is tracked.** It works like a computed, so an equal value (`'robin'` after `'robin '`
+  is trimmed) does not refetch; what `fetcher` reads is not tracked.
+- **The latest source wins.** A new source aborts the previous request through its `AbortSignal`, and an
+  answer that arrives after it was superseded is ignored even if the fetcher ignores the signal.
+- **`value` is kept while reloading** (a list does not blank out on each keystroke) and cleared when the
+  source returns `undefined`. `error` is cleared when the next fetch starts.
+- **`loading` is `true` from the moment a fetch is due**, debounce wait included, until it settles.
+- **`refetch()`** fetches again for the current source, now, skipping the debounce. **`dispose()`** aborts
+  what is in flight; a `scope` or effect run that creates the resource disposes it the same way.
 
 ## Why
 

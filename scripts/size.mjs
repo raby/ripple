@@ -1,19 +1,40 @@
 /* global console, process, URL */
-// The size budget, checked in CI: the built package minified and gzipped, which is what a bundler
-// ships to users (dist/ itself is published unminified, for readable stack traces). The README states
-// the current figure; raise BUDGET only on purpose, alongside that figure.
-import { readFileSync } from 'node:fs'
+// The size budgets, checked in CI: what a bundler ships to users, minified and gzipped (dist/ itself
+// is published unminified, for readable stack traces). The build splits the core into a chunk that
+// both entry points import, so each entry is bundled first. resource is measured as what it adds on
+// top of the core, since it never ships without it. The README states the current figures; raise a
+// budget only on purpose, alongside its figure.
 import { gzipSync } from 'node:zlib'
-import { transform } from 'esbuild'
+import { build } from 'esbuild'
 
-const BUDGET = 1536 // bytes: 1.5 KB
-
-const source = readFileSync(new URL('../dist/index.js', import.meta.url), 'utf8')
-const { code } = await transform(source, { minify: true, format: 'esm' })
-const size = gzipSync(code, { level: 9 }).length
-
-console.log(`@raby/ripple: ${size} B minified + gzipped (budget ${BUDGET} B)`)
-if (size > BUDGET) {
-  console.error(`Over the size budget by ${size - BUDGET} B. Trim it, or raise BUDGET and the README figure.`)
-  process.exit(1)
+const BUDGETS = {
+  core: 1536, // bytes: 1.5 KB for '@raby/ripple'
+  resource: 512, // bytes: what '@raby/ripple/resource' adds
 }
+
+async function gzipped(entries) {
+  const contents = entries.map((e) => `export * from ${JSON.stringify(new URL(`../dist/${e}.js`, import.meta.url).pathname)}`).join('\n')
+  const out = await build({
+    stdin: { contents, resolveDir: process.cwd(), loader: 'js' },
+    bundle: true,
+    minify: true,
+    format: 'esm',
+    write: false,
+  })
+  return gzipSync(out.outputFiles[0].contents, { level: 9 }).length
+}
+
+const core = await gzipped(['index'])
+const both = await gzipped(['index', 'resource'])
+const sizes = { core, resource: both - core }
+
+let over = false
+for (const [name, size] of Object.entries(sizes)) {
+  const label = name === 'core' ? '@raby/ripple' : `@raby/ripple/${name} (on top of the core)`
+  console.log(`${label}: ${size} B minified + gzipped (budget ${BUDGETS[name]} B)`)
+  if (size > BUDGETS[name]) {
+    console.error(`  over budget by ${size - BUDGETS[name]} B. Trim it, or raise the budget and the README figure.`)
+    over = true
+  }
+}
+if (over) process.exit(1)

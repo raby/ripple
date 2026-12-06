@@ -3,6 +3,22 @@
 All notable changes to this project are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [SemVer](https://semver.org/).
 
+## [0.3.0] - 2026-12-06
+
+### Added
+- `resource(source, fetcher, { debounce?, name? })`, in a new entry point, `@raby/ripple/resource`:
+  async data as `value`, `loading` and `error` signals, with `refetch()` and `dispose()`. Only `source`
+  is tracked, and an equal source does not refetch; returning `undefined` fetches nothing. A new source
+  aborts the previous request through its `AbortSignal`, and a superseded answer is ignored even if the
+  fetcher ignores the signal. The value is kept while reloading. An optional debounce waits for the
+  source to settle (`loading` is already true). Created in a `scope` or an effect's run, it is disposed
+  with it. It adds about 0.3 KB, with its own 512 B budget, and the core is unchanged.
+
+### Changed
+- The size check bundles each entry point before measuring, since the build now shares the core between
+  the two through a common chunk. The core measures 1,365 B this way (1,383 B by the old method, which
+  minified `dist/index.js` alone).
+
 ## [0.2.0] - 2026-12-02
 
 ### Added
@@ -43,5 +59,6 @@ with type declarations. Built in reviewed slices (C1–C8); the commit history h
   over ~12,500 random graph states, plus focused glitch / dynamic-dependency / disposal / cycle tests.
 - A self-contained **benchmark** (`npm run bench`) with honest, as-measured figures (see the README).
 
+[0.3.0]: https://github.com/raby/ripple/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/raby/ripple/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/raby/ripple/releases/tag/v0.1.0

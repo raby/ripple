@@ -1,6 +1,6 @@
 {
   "name": "@raby/ripple",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Tiny, zero-dependency fine-grained reactivity — signals, computeds and effects with glitch-free propagation.",
   "type": "module",
   "main": "dist/index.js",
@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./resource": {
+      "types": "./dist/resource.d.ts",
+      "import": "./dist/resource.js"
     }
   },
   "files": [
