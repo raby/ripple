@@ -11,3 +11,11 @@ describe('@raby/ripple — public API surface', () => {
     }
   })
 })
+
+describe('@raby/ripple/resource', () => {
+  it('is its own entry point: the core does not export resource', async () => {
+    const entry = await import('../src/resource')
+    expect(typeof entry.resource).toBe('function')
+    expect('resource' in ripple).toBe(false)
+  })
+})
